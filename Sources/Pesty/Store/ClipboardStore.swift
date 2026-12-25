@@ -421,8 +421,8 @@ final class ClipboardStore {
     }
 
     @discardableResult
-    func addPinboard(name: String, colorHex: String = "#5B8DEF") -> Pinboard {
-        let b = Pinboard(name: name, colorHex: colorHex)
+    func addPinboard(name: String, colorHex: String? = nil) -> Pinboard {
+        let b = Pinboard(name: name, colorHex: colorHex ?? PinboardColor.suggested(for: pinboards).rawValue)
         pinboards.append(b)
         scheduleSave()
         return b
@@ -431,6 +431,13 @@ final class ClipboardStore {
     func renamePinboard(_ id: UUID, to name: String) {
         guard let i = pinboards.firstIndex(where: { $0.id == id }) else { return }
         pinboards[i].name = name
+        scheduleSave()
+    }
+
+    func setPinboardColor(_ id: UUID, to color: PinboardColor) {
+        guard let i = pinboards.firstIndex(where: { $0.id == id }),
+              pinboards[i].colorHex != color.rawValue else { return }
+        pinboards[i].colorHex = color.rawValue
         scheduleSave()
     }
 
@@ -561,12 +568,16 @@ final class ClipboardStore {
     }
 
     func setTitle(_ title: String, for item: ClipItem) {
-        if let i = history.firstIndex(where: { $0.id == item.id }) { history[i].customTitle = title }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = trimmed.isEmpty ? nil : trimmed
+        if let i = history.firstIndex(where: { $0.id == item.id }) { history[i].customTitle = value }
         for b in pinboards.indices {
             if let i = pinboards[b].items.firstIndex(where: { $0.id == item.id }) {
-                pinboards[b].items[i].customTitle = title
+                pinboards[b].items[i].customTitle = value
             }
         }
+        reconcileMultiSelection()
+        if selectedItem == nil { selectFirst() }
         scheduleSave()
     }
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 
 struct SettingsView: View {
     var body: some View {
@@ -303,12 +304,19 @@ private struct HistoryRetentionSettings: View {
     @State private var draftDays = Settings.shared.historyRetentionDays
     @State private var pendingRemovalCount = 0
     @State private var confirmingChange = false
+    @State private var historyChanged = false
     @State private var storageBytes: Int64?
 
-    @State private var sliderValue = HistoryRetentionPreset(nearestDays: Settings.shared.historyRetentionDays).sliderIndex
-    @State private var sliderEditing = false
+    private var sliderPreset: HistoryRetentionPreset { HistoryRetentionPreset(nearestDays: draftDays) }
 
-    private var sliderPreset: HistoryRetentionPreset { HistoryRetentionPreset(sliderIndex: sliderValue) }
+    private var hasChanges: Bool {
+        draftMode != settings.historyRetentionMode ||
+            (draftMode == .itemCount ? draftLimit != settings.historyLimit : draftDays != settings.historyRetentionDays)
+    }
+
+    private var removalCount: Int {
+        ClipboardStore.shared.retentionRemovalCount(mode: draftMode, limit: draftLimit, days: draftDays)
+    }
 
     private var storageSummary: String {
         let store = ClipboardStore.shared
@@ -367,13 +375,12 @@ private struct HistoryRetentionSettings: View {
                             .fontWeight(.semibold)
                             .foregroundStyle(Color.accentColor)
                     }
-                    Slider(value: $sliderValue,
-                           in: 0...Double(HistoryRetentionPreset.allCases.count - 1),
-                           step: 1,
-                           onEditingChanged: { editing in
-                               sliderEditing = editing
-                               if !editing { applySliderValue() }
-                           })
+                    Slider(value: Binding(
+                        get: { sliderPreset.sliderIndex },
+                        set: { draftDays = HistoryRetentionPreset(sliderIndex: $0).days }
+                    ), in: 0...Double(HistoryRetentionPreset.allCases.count - 1), step: 1)
+                    .accessibilityLabel("Remove clips older than")
+                    .accessibilityValue(sliderPreset.title)
                     HStack(spacing: 0) {
                         ForEach(HistoryRetentionPreset.allCases) { preset in
                             Text(preset.shortTitle)
@@ -384,6 +391,30 @@ private struct HistoryRetentionSettings: View {
                     }
                 }
                 .padding(.vertical, 2)
+                if draftDays == 0 {
+                    Text("Forever keeps up to 5,000 clips without an age limit.")
+                        .font(.caption)
+                }
+            }
+            if hasChanges {
+                HStack {
+                    let count = removalCount
+                    if count == 0 {
+                        Text("No clips will be removed now.")
+                    } else {
+                        Text("Clips to remove now: \(count)")
+                            .fontWeight(.semibold)
+                    }
+                    Spacer()
+                    Button("Revert", action: revert)
+                    Button("Apply") { evaluateDraft() }
+                        .buttonStyle(.borderedProminent)
+                }
+                .padding(.vertical, 4)
+                if historyChanged {
+                    Text("History changed. Review the new count and apply again.")
+                        .font(.caption)
+                }
             }
             Text(footnote)
                 .font(.caption)
@@ -397,13 +428,15 @@ private struct HistoryRetentionSettings: View {
                 await refreshStorageSize()
             }
         }
-        .onChange(of: draftMode) { evaluateDraft() }
-        .onChange(of: draftLimit) { evaluateDraft() }
-        .onChange(of: draftDays) { evaluateDraft() }
-        .onChange(of: sliderValue) { if !sliderEditing { applySliderValue() } }
         .alert("Remove \(pendingRemovalCount) Clips?", isPresented: $confirmingChange) {
-            Button("Remove \(pendingRemovalCount) Clips", role: .destructive) { commit() }
-            Button("Cancel", role: .cancel) { revert() }
+            Button("Remove \(pendingRemovalCount) Clips", role: .destructive) {
+                if removalCount == pendingRemovalCount {
+                    commit()
+                } else {
+                    historyChanged = true
+                }
+            }
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text("This setting removes \(pendingRemovalCount) clips from history on this Mac now, and keeps pruning automatically. Pinboards are not affected, and there is no undo.")
         }
@@ -418,8 +451,8 @@ private struct HistoryRetentionSettings: View {
     }
 
     private func evaluateDraft() {
-        let count = ClipboardStore.shared.retentionRemovalCount(
-            mode: draftMode, limit: draftLimit, days: draftDays)
+        historyChanged = false
+        let count = removalCount
         if count > 0 {
             pendingRemovalCount = count
             confirmingChange = true
@@ -430,21 +463,20 @@ private struct HistoryRetentionSettings: View {
 
     private func commit() {
         settings.historyRetentionMode = draftMode
-        settings.historyLimit = draftLimit
-        settings.historyRetentionDays = draftDays
+        if draftMode == .itemCount {
+            settings.historyLimit = draftLimit
+        } else {
+            settings.historyRetentionDays = draftDays
+        }
+        revert()
         ClipboardStore.shared.applyRetentionPolicy()
     }
 
     private func revert() {
+        historyChanged = false
         draftMode = settings.historyRetentionMode
         draftLimit = settings.historyLimit
         draftDays = settings.historyRetentionDays
-        sliderValue = HistoryRetentionPreset(nearestDays: draftDays).sliderIndex
-    }
-
-    private func applySliderValue() {
-        let days = HistoryRetentionPreset(sliderIndex: sliderValue).days
-        if days != draftDays { draftDays = days }
     }
 }
 
