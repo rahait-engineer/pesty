@@ -3,6 +3,7 @@
 "%lld characters" = "%lld 个字符";
 "%lld clip" = "%lld 条";
 "%lld clips" = "%lld 条";
+"%lld days" = "%lld 天";
 "%lld files" = "%lld 个文件";
 "%lld line" = "%lld 行";
 "%lld lines" = "%lld 行";
@@ -46,6 +47,14 @@
 "Checking iCloud account…" = "正在检查 iCloud 账户…";
 "Choose the color stored in this clip." = "选择此剪贴内容中存储的颜色";
 "Clear Clipboard History" = "清除剪贴板历史";
+"Clear clipboard history?" = "要清除剪贴板历史记录吗？";
+"This removes all history (%@). Pinboards are kept." = "将移除全部历史记录（%@），保留置顶板。";
+"Delete pinboard “%@”?" = "要删除置顶板“%@”吗？";
+"This removes the pinboard and its contents (%@)." = "将移除此置顶板及其全部内容（%@）。";
+"You will also lose Undo for all recent deletions." = "最近的所有删除操作也将无法撤销。";
+"This also removes synced items from your other devices." = "其他设备上的同步项目也会被移除。";
+"The collection changed. Nothing was deleted. Try again." = "内容已更改。未删除任何项目，请重试。";
+"This changes the shared iCloud Drive library. Other Macs may sync copies back." = "此操作会更改 iCloud 云盘共享资料库。其他 Mac 可能会将副本同步回来。";
 "Clear History" = "清除历史";
 "Clear search" = "清除搜索";
 "Clear Type Filter" = "清除类型筛选";

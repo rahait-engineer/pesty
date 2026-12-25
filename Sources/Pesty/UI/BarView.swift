@@ -178,7 +178,7 @@ struct BarView: View {
             Button { store.cycleTypeFilter() } label: {
                 Label("Cycle Type Filter", systemImage: "line.3.horizontal.decrease.circle")
             }
-            Button { store.clearHistory() } label: {
+            Button { AppController.shared.requestCollectionDeletion(.history) } label: {
                 Label("Clear History", systemImage: "trash")
             }
             Divider()

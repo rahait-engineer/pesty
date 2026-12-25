@@ -50,6 +50,119 @@ final class ClipOrganizationTests: XCTestCase {
         XCTAssertEqual(store.selectedItems, [second])
     }
 
+    func testFilteredRenameRetainsSurvivingSelectionAndAnchor() {
+        let store = makeStore()
+        let a = ClipItem(type: .text, text: "A", customTitle: "Match")
+        let b = ClipItem(type: .text, text: "B", customTitle: "Match")
+        let c = ClipItem(type: .text, text: "C", customTitle: "Match")
+        for item in [c, b, a] { store.addCaptured(item) }
+        store.searchText = "match"
+        store.select(b.id)
+        store.toggleSelection(c.id)
+        XCTAssertEqual(store.selectedID, c.id)
+        store.setTitle("Hidden", for: c)
+        XCTAssertEqual(store.selectedID, b.id)
+        XCTAssertEqual(store.selectedItems, [b])
+        XCTAssertTrue(store.multiSelectedIDs.isEmpty)
+        store.extendSelection(by: -1)
+        XCTAssertEqual(store.selectedItems, [a, b])
+    }
+
+    func testClearHistoryRequiresConfirmationAndPreservesPinboardSelection() throws {
+        let store = makeStore()
+        let item = ClipItem(type: .text, text: "Saved")
+        let deleted = ClipItem(type: .text, text: "Earlier")
+        store.addCaptured(item)
+        store.addCaptured(deleted)
+        store.delete(deleted)
+        let board = store.addPinboard(name: "Replies")
+        store.saveToPinboard(item, boardID: board.id)
+        store.source = .pinboard(board.id)
+        store.selectFirst()
+        let pinned = try XCTUnwrap(store.selectedItem)
+        var prompts = 0
+        let cancelled = store.clearHistory { count, undo in
+            prompts += 1
+            XCTAssertEqual(count, 1)
+            XCTAssertTrue(undo)
+            return false
+        }
+        XCTAssertEqual(cancelled, .cancelled)
+        XCTAssertEqual(prompts, 1)
+        XCTAssertEqual(store.history, [item])
+        XCTAssertTrue(store.hasUndoableDeletion)
+        XCTAssertEqual(store.clearHistory { _, _ in true }, .removed)
+        XCTAssertTrue(store.history.isEmpty)
+        XCTAssertFalse(store.undoLastDelete())
+        XCTAssertEqual(store.selectedItem, pinned)
+    }
+
+    func testDeletingPinboardCanBeCancelledAndDoesNotDeleteHistory() {
+        let store = makeStore()
+        let item = ClipItem(type: .text, text: "Saved")
+        store.addCaptured(item)
+        let board = store.addPinboard(name: "Replies")
+        store.saveToPinboard(item, boardID: board.id)
+        store.source = .pinboard(board.id)
+        store.selectFirst()
+        var prompts = 0
+        let cancelled = store.deletePinboard(board.id) { target, undo in
+            prompts += 1
+            XCTAssertEqual(target.name, "Replies")
+            XCTAssertEqual(target.items.count, 1)
+            XCTAssertFalse(undo)
+            return false
+        }
+        XCTAssertEqual(cancelled, .cancelled)
+        XCTAssertEqual(prompts, 1)
+        XCTAssertEqual(store.pinboards.count, 1)
+        XCTAssertEqual(store.deletePinboard(board.id) { _, _ in true }, .removed)
+        XCTAssertTrue(store.pinboards.isEmpty)
+        XCTAssertEqual(store.history, [item])
+        XCTAssertEqual(store.source, .history)
+        XCTAssertEqual(store.selectedItem, item)
+    }
+
+    func testCollectionChangedDuringConfirmationIsKept() {
+        let store = makeStore()
+        let item = ClipItem(type: .text, text: "Old")
+        let incoming = ClipItem(type: .text, text: "New")
+        store.addCaptured(item)
+        let historyResult = store.clearHistory { _, _ in
+            store.addCaptured(incoming)
+            return true
+        }
+        XCTAssertEqual(historyResult, .changed)
+        XCTAssertEqual(store.history, [incoming, item])
+        let board = store.addPinboard(name: "Replies")
+        let boardResult = store.deletePinboard(board.id) { _, _ in
+            store.saveToPinboard(item, boardID: board.id)
+            return true
+        }
+        XCTAssertEqual(boardResult, .changed)
+        XCTAssertEqual(store.pinboards.first?.items.first?.text, "Old")
+    }
+
+    func testCollectionAlertsDefaultToCancelAndWarnAboutPendingUndo() {
+        _ = NSApplication.shared
+        for boardName in [nil, "Replies"] as [String?] {
+            let alert = AppController.collectionDeletionAlert(boardName: boardName, count: 2, pendingUndo: true)
+            XCTAssertEqual(alert.buttons.count, 2)
+            XCTAssertEqual(alert.buttons[0].title, String(localized: "Cancel"))
+            XCTAssertTrue(alert.window.defaultButtonCell === alert.buttons[0].cell)
+            XCTAssertTrue(alert.buttons[1].hasDestructiveAction)
+            XCTAssertTrue(alert.buttons[1].keyEquivalent.isEmpty)
+            XCTAssertTrue(alert.informativeText.contains(String(localized: "You will also lose Undo for all recent deletions.")))
+        }
+    }
+
+    func testRetentionLabelPreservesOlderCustomIntervals() {
+        let days = 5
+        XCTAssertEqual(HistoryRetentionPreset.title(forDays: days), String(localized: "\(days) days"))
+        XCTAssertEqual(HistoryRetentionPreset.title(forDays: 7), HistoryRetentionPreset.week.title)
+        XCTAssertEqual(HistoryRetentionPreset.title(forDays: 0), HistoryRetentionPreset.forever.title)
+    }
+
     func testPinboardEditsSurviveReloadWithoutEditingHistory() throws {
         let store = makeStore()
         let item = ClipItem(type: .text, text: "Message")

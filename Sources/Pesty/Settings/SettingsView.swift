@@ -256,7 +256,7 @@ private struct GeneralSettings: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button("Clear Clipboard History", role: .destructive) {
-                    ClipboardStore.shared.clearHistory()
+                    AppController.shared.requestCollectionDeletion(.history)
                 }
             }
         }
@@ -371,7 +371,7 @@ private struct HistoryRetentionSettings: View {
                     HStack {
                         Text("Remove clips older than")
                         Spacer()
-                        Text(sliderPreset.title)
+                        Text(HistoryRetentionPreset.title(forDays: draftDays))
                             .fontWeight(.semibold)
                             .foregroundStyle(Color.accentColor)
                     }
@@ -380,12 +380,12 @@ private struct HistoryRetentionSettings: View {
                         set: { draftDays = HistoryRetentionPreset(sliderIndex: $0).days }
                     ), in: 0...Double(HistoryRetentionPreset.allCases.count - 1), step: 1)
                     .accessibilityLabel("Remove clips older than")
-                    .accessibilityValue(sliderPreset.title)
+                    .accessibilityValue(HistoryRetentionPreset.title(forDays: draftDays))
                     HStack(spacing: 0) {
                         ForEach(HistoryRetentionPreset.allCases) { preset in
                             Text(preset.shortTitle)
-                                .font(.system(size: 10, weight: preset == sliderPreset ? .bold : .medium))
-                                .foregroundStyle(preset == sliderPreset ? Color.accentColor : .secondary)
+                                .font(.system(size: 10, weight: preset.days == draftDays ? .bold : .medium))
+                                .foregroundStyle(preset.days == draftDays ? Color.accentColor : .secondary)
                                 .frame(maxWidth: .infinity)
                         }
                     }

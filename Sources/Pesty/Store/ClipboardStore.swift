@@ -10,6 +10,12 @@ enum BarSource: Equatable {
     case pinboard(UUID)
 }
 
+enum CollectionDeletionResult {
+    case cancelled
+    case changed
+    case removed
+}
+
 /// Whether keyboard focus currently belongs to the native search field or
 /// to the clip strip. Lets the key monitor and the search field agree on
 /// who owns a given keystroke without probing AppKit's first-responder
@@ -265,8 +271,8 @@ final class ClipboardStore {
         guard !removed.isEmpty else { return }
         for item in removed { deleteImageFile(item) }
         markRetentionPruned(removed)
-        if let sel = selectedID, removed.contains(where: { $0.id == sel }) { selectFirst() }
         reconcileMultiSelection()
+        if let sel = selectedID, removed.contains(where: { $0.id == sel }) { selectFirst() }
     }
 
     private func markRetentionPruned(_ items: [ClipItem]) {
@@ -328,14 +334,18 @@ final class ClipboardStore {
         scheduleSave()
     }
 
-    func clearHistory() {
+    func clearHistory(confirm: (Int, Bool) -> Bool) -> CollectionDeletionResult {
         let old = history
+        let pendingUndo = hasUndoableDeletion
+        guard !old.isEmpty || pendingUndo, confirm(old.count, pendingUndo) else { return .cancelled }
+        guard history == old, pendingUndo || !hasUndoableDeletion else { return .changed }
         history.removeAll()
-        selectedID = nil
+        if source == .history { selectedID = nil }
         forgetDeletions()
         for item in old { deleteImageFile(item) }
         reconcileMultiSelection()
         scheduleSave()
+        return .removed
     }
 
     private static func placements(of ids: Set<UUID>, in items: [ClipItem],
@@ -441,15 +451,22 @@ final class ClipboardStore {
         scheduleSave()
     }
 
-    func deletePinboard(_ id: UUID) {
-        guard let i = pinboards.firstIndex(where: { $0.id == id }) else { return }
-        if case .pinboard(let cur) = source, cur == id { source = .history }
+    func deletePinboard(_ id: UUID, confirm: (Pinboard, Bool) -> Bool) -> CollectionDeletionResult {
+        let pendingUndo = hasUndoableDeletion
+        guard let board = pinboards.first(where: { $0.id == id }),
+              confirm(board, pendingUndo) else { return .cancelled }
+        guard let i = pinboards.firstIndex(of: board), pendingUndo || !hasUndoableDeletion else { return .changed }
+        if source == .pinboard(id) {
+            source = .history
+            selectFirst()
+        }
         let removedItems = pinboards[i].items
         pinboards.remove(at: i)
         forgetDeletions()
         for item in removedItems { deleteImageFile(item) }
         reconcileMultiSelection()
         scheduleSave()
+        return .removed
     }
 
     func saveToPinboard(_ item: ClipItem, boardID: UUID) {
@@ -675,15 +692,20 @@ final class ClipboardStore {
 
     private func reconcileMultiSelection() {
         guard !multiSelectedIDs.isEmpty else { return }
-        let visible = Set(visibleItems.map(\.id))
-        multiSelectedIDs.formIntersection(visible)
-        if multiSelectedIDs.count <= 1 { multiSelectedIDs = [] }
-        if let anchor = selectionAnchorID, !visible.contains(anchor) {
-            selectionAnchorID = selectedID
+        let remaining = visibleItems.map(\.id).filter(multiSelectedIDs.contains)
+        guard let first = remaining.first, let last = remaining.last else {
+            multiSelectedIDs = []
+            selectFirst()
+            return
         }
-        if let sel = selectedID, !visible.contains(sel) {
-            selectedID = multiSelectedIDs.first ?? visibleItems.first?.id
+        multiSelectedIDs = Set(remaining)
+        if selectedID.map(multiSelectedIDs.contains) != true {
+            selectedID = selectionAnchorID == last ? first : last
         }
+        if selectionAnchorID.map(multiSelectedIDs.contains) != true {
+            selectionAnchorID = selectedID == first ? last : first
+        }
+        if first == last { multiSelectedIDs = [] }
     }
 
     func prepareForBarPresentation() {
@@ -826,8 +848,8 @@ final class ClipboardStore {
         for item in removedHistory + removedPinned + removedBoards.flatMap(\.items) {
             deleteImageFile(item)
         }
-        if let sel = selectedID, set.contains(sel) { selectFirst() }
         reconcileMultiSelection()
+        if let sel = selectedID, set.contains(sel) { selectFirst() }
         scheduleSave()
     }
 

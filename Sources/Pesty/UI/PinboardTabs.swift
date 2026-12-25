@@ -45,7 +45,7 @@ struct PinboardTabs: View {
                         .pickerStyle(.menu)
                         Divider()
                         Button("Delete Pinboard", role: .destructive) {
-                            store.deletePinboard(board.id)
+                            AppController.shared.requestCollectionDeletion(.pinboard(board.id))
                         }
                     }
                 }
